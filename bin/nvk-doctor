@@ -235,7 +235,7 @@ sec "Driver bundle"
 
 inf "root" "$DRIVER"
 if [ ! -d "$DRIVER" ]; then
-  bad "driver bundle" "missing" "Install the NullMoth driver (3.0 or newer), including its Wine runtime."
+  bad "driver bundle" "missing" "Install NullMoth's driver, and its Wine runtime, which is a separate component."
 else
   ok "driver bundle" "present"
 

@@ -42,7 +42,7 @@ prints both rather than choosing between them.
 |---|---|---|---|
 | Deadlock (1422450) | Source 2 | D3D11 | *Verified playable.* **Ultra** preset, FSR2 2x, 1920×1080: ~88 frames/s presented, ~3.8 ms in light scenes, 40–43 fps in dense geometry. |
 | Counter-Strike 2 (730) | Source 2 | D3D11 | *Starts and renders.* Not benchmarked. |
-| Valheim (892970) | Unity | D3D11 | *Not run.* Ships EasyAntiCheat; see Anticheat below. |
+| Valheim (892970) | Unity | D3D11 / D3D12 | *Untested, but nothing blocks it.* **No anticheat present** in the current depot. |
 | Deadlock / CS2 with `-vulkan` | Source 2 | Vulkan | **Fails.** Swapchain creation refused; see below. |
 
 Two levers matter, in this order.
@@ -103,6 +103,32 @@ Write-up in
 Note that the runtime's README scopes support to "an x64 Windows D3D11 or D3D12
 game", so a game driving `VK_KHR_swapchain` itself was never qualified — this is
 an unsupported configuration failing, not a regression.
+
+### Valheim: no anticheat, and two renderer paths
+
+An earlier revision of this file said Valheim ships EasyAntiCheat and could not
+run. **That was wrong** — it was assumed from the game's reputation rather than
+checked. A scan of the installed depot finds no `EasyAntiCheat*`, `BEService*`,
+`BattlEye*` or `vgk.sys` anywhere:
+
+```sh
+nvk-steam anticheat "<valheim dir>"   # returns nothing
+```
+
+The only match for "eac" is `valheim_Data/StreamingAssets/SoftRef/Bundles/eac409ee`,
+a hash-named asset bundle. Valheim made its anticheat optional and the current
+Steam depot does not carry it.
+
+It is a Unity title and ships `D3D12/D3D12Core.dll` (the DirectX 12 Agility
+SDK), so it has both renderer paths available:
+
+* **`-force-d3d11`** — Unity's documented flag, routing through the DXVK path
+  this project already proves. Start here.
+* **D3D12** — needs the runtime's vkd3d rather than CrossOver's own:
+  `nvk-bottle setup <bottle> --d3d12`. Untested on this stack.
+
+Do **not** use `-force-glcore`: macOS OpenGL caps at 4.1, the same reason
+`CX_GRAPHICS_BACKEND=wine` fails.
 
 ### Deadlock requires Steam to be running already
 
@@ -208,6 +234,52 @@ immediate exit, or a complaint about Steam not running even though it is.
 If a game ships `steam_api64.dll` and refuses to start directly, launching it
 through Steam's own UI (with the bottle configured via
 `nvk-bottle setup --dyld`) is the available workaround.
+
+---
+
+## A different approach: nullmoth's DAISY
+
+The same author ships [DAISY](https://github.com/nullmoth/daisy), which solves
+the same problem a completely different way, and the two **cannot be combined**
+— DAISY's own design rules exclude this project's entire stack:
+
+> No translation layer: no Wine, DXVK, DXMT, D3DMetal, MoltenVK, Rosetta,
+> emulator or JIT in a built app, and no shader conversion while the game runs.
+
+It rewrites a Windows PE ahead of time into a native Mach-O app, with its own
+Win32 and Direct3D implementations **on Metal**: `w64/d3d11.m` is described as
+"our own D3D11 calls on Metal", and shaders are converted DXBC → MSL at build
+time into a single `metallib`. Vulkan is listed as TODO, "needs a
+Vulkan-on-Metal layer and build-time SPIR-V conversion".
+
+So the trade against this project is concrete:
+
+| | this project | DAISY |
+|---|---|---|
+| CPU path | Wine + DXVK | native code, no Wine |
+| GPU path | **native NVK (Vulkan)** | Metal — which on a nullintosh means `nvmtl` → NVK anyway |
+| Shaders | compiled during play | **built ahead of time**, none at run time |
+| D3D9 | not configured here | "PROVEN" |
+| D3D11 | full, via DXVK | partial — see below |
+| D3D12 | vkd3d available | header only, later work |
+| Kernel anticheat | does not run | does not run |
+
+Two details decide it for the games here. DAISY's D3D11 gaps are listed as
+"geometry, hull, domain shaders; deferred contexts; predication; UAVs in pixel
+shaders; append/consume counters; **typed-image atomics**" — and typed-image
+atomics are precisely what FSR2 needs, the same feature that
+[upstream report 01](upstream/01-air-translator-texture-atomics.md) covers. A
+Source 2 title with FSR2 would fail there too, for a different reason. And
+because DAISY renders through Metal, a game built with it still reaches the GPU
+through the translation path this project exists to bypass.
+
+Where DAISY is clearly better: **older titles, especially D3D9**, which this
+project does not configure at all, and **shader stutter** — building every
+shader ahead of time is the architectural cure for the transition spikes
+documented in the changelog, which no amount of tuning fixed here.
+
+Worth knowing rather than worth adopting: it is Intel-only for now (an arm64
+back end is TODO), unsigned, and PolyForm Noncommercial like the NVK runtime.
 
 ---
 

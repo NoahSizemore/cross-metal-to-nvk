@@ -24,6 +24,58 @@ configuration unless stated otherwise.
   (`devinfo,fps,frametimes` at log level `info`) are right for diagnosing and
   wrong for measuring. `--hud fps --log-level none` is the measuring pair.
 
+### Fixed: Requirements assumed the Wine runtime was already installed
+
+Reported externally, and reproduced here on 2026-12-04. Someone on a stock
+NullMoth driver ran the capability check the Requirements section prints:
+
+```sh
+/Library/GPUBundles/nvmtl/wine/bin/nvk-runtime check /Library/GPUBundles/nvmtl/wine
+```
+
+— and got "file not found". **Correct behaviour, bad documentation.** The
+Wine/NVK runtime is a separate component. The base driver installs the Vulkan
+side only:
+
+```
+/Library/GPUBundles/nvmtl/
+  aircache/  libvulkan.1.4.362.dylib  libvulkan.1.dylib  libvulkan.dylib
+  libvulkan_nouveau.dylib  nvk_icd.json  nvrm610.conf  spvcache/
+```
+
+No `wine/`. The README did say "including the Wine runtime", then immediately
+printed a path that only exists after that component is installed — so a
+correct driver-only install looked broken, and the first command a new user
+runs was the one guaranteed to fail for them.
+
+`nvk-doctor` was already right, and always had been: it tests for the directory
+rather than running something inside it, and reports `runtime missing — The
+driver's Wine runtime is a separate component.` The tool handled the case the
+documentation did not. Requirements now leads with `./bin/nvk-doctor`, quotes
+that failure line verbatim, and keeps the raw `nvk-runtime check` as the
+post-install capability check it always was.
+
+Also documented for the first time: **nothing is hardcoded.** `nvk-doctor`,
+`nvk-bottle` and `nvk-mkapp` all accept `--runtime PATH` and read
+`NVK_RUNTIME`. A runtime installed somewhere else has always worked; the README
+never said so, which made the default path look mandatory.
+
+**The reference machine is currently in the reporter's state.** A driver
+reinstall on 2026-12-04 (bundle timestamps `08:11`) did not restore `wine/`, so
+this box reports `Not ready` until the runtime is installed again. Worth
+recording because it means a driver update can silently remove the runtime
+without touching anything this project owns.
+
+### Removed an asserted version number from `nvk-doctor`
+
+The driver-bundle-missing path said "Install the NullMoth driver (3.0 or
+newer)". That number was never read from anything, and it contradicted
+`docs/COMPATIBILITY.md`, which records `NVMTLDriver.bundle` **2.9** as the
+verified configuration — so the tool told you to install a version newer than
+the only one known to work. Design rule 7 ("read versions, never assert them")
+applies to diagnostic text too. The message now describes the missing
+component instead of a version.
+
 ### RESOLVED: env delivery works. The gap was process coverage.
 
 `NVRM_ONE_CONN_PER_MAP=1`, delivered through `CX_ENV`, was **read and acted
@@ -497,6 +549,53 @@ reports clocks, and a conservative default power cap would explain a GPU sitting
 at 100% load while its ALUs are idle enough for Ultra shading to be free.
 
 Do not use `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER`. The name is the documentation.
+
+### Corrected: Valheim has no anticheat
+
+An earlier entry here, and `docs/COMPATIBILITY.md`, recorded Valheim as blocked
+by EasyAntiCheat. **That was assumed from the game's reputation and never
+checked.** A scan of the installed depot finds no `EasyAntiCheat*`,
+`BEService*`, `BattlEye*` or `vgk.sys`; `nvk-steam anticheat` returns nothing.
+The only match for "eac" is
+`valheim_Data/StreamingAssets/SoftRef/Bundles/eac409ee`, a hash-named asset
+bundle that a substring search trips over.
+
+It is Unity, ships `D3D12/D3D12Core.dll` (the DirectX 12 Agility SDK), and so
+has both renderer paths available. The profile now carries `-force-d3d11`,
+Unity's documented flag, to route it through the DXVK path this project
+already proves. D3D12 via `nvk-bottle setup --d3d12` is the fallback.
+
+Untested as of this entry, but nothing identified blocks it.
+
+### Evaluated: nullmoth's DAISY is an alternative, not a companion
+
+[DAISY](https://github.com/nullmoth/daisy) rewrites Windows PEs ahead of time
+into native Mach-O apps with its own Win32 and Direct3D implementations. It
+cannot be combined with this project, by its own design rule:
+
+> No translation layer: no Wine, DXVK, DXMT, D3DMetal, MoltenVK, Rosetta,
+> emulator or JIT in a built app, and no shader conversion while the game runs.
+
+Its Direct3D renders on **Metal** (`w64/d3d11.m`, "our own D3D11 calls on
+Metal"), with shaders converted DXBC → MSL at build time into one `metallib`.
+Vulkan is TODO. On a nullintosh, Metal is itself backed by `nvmtl` → NVK, so a
+DAISY-built game reaches the same GPU through the translation path this
+project exists to bypass.
+
+Two specifics settle it for the titles here: DAISY's D3D11 does not implement
+**typed-image atomics**, which is exactly what FSR2 needs and exactly what
+[upstream report 01](docs/upstream/01-air-translator-texture-atomics.md)
+documents failing on the Metal path — so a Source 2 title with FSR2 fails
+there too, for a different reason. And its D3D12 is a header only.
+
+Where it is genuinely stronger, and worth saying so: **D3D9 is listed as
+PROVEN** where this project configures no D3D9 at all, and building every
+shader ahead of time ("a shader missing from the library is a build defect")
+is the architectural cure for the scene-transition stalls that no tuning fixed
+here. Different tool for different games, not a performance addition to this
+one.
+
+Full comparison in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ### Fixed — found by a sweep before release
 

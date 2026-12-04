@@ -83,16 +83,38 @@ The symptom is `Failed to create DirectX 11 render device!`.
   `/Library/GPUBundles/nvmtl/wine`
 * CrossOver (verified against 26.3)
 
+**The Wine runtime is a separate component.** The base driver installs the
+Vulkan side only — loader, `libvulkan_nouveau.dylib`, `nvk_icd.json`, the
+shader caches — and no `wine/` subdirectory. A stock driver install is not
+enough for this project, and on one the path above does not exist.
+
+Check with the tool rather than the path, because it reports an absent runtime
+instead of failing on it:
+
+```sh
+./bin/nvk-doctor
+```
+
+On a driver-only install it says so, and stops:
+
+```
+runtime  missing  The driver's Wine runtime is a separate component. Install it, then re-run.
+```
+
+Nothing is hardcoded. If your runtime lives somewhere else, pass it —
+`nvk-doctor`, `nvk-bottle` and `nvk-mkapp` all take `--runtime PATH`, or read
+`NVK_RUNTIME` from the environment.
+
 There is deliberately no version number for the driver here. Its bundle and its
 runtime report different identifiers, and they have already disagreed with each
-other on the reference machine — so check the capability, not the label:
+other on the reference machine — so check the capability, not the label. Once
+the runtime is installed, this is what `nvk-doctor` runs for you:
 
 ```sh
 /Library/GPUBundles/nvmtl/wine/bin/nvk-runtime check /Library/GPUBundles/nvmtl/wine
 ```
 
-You want `"result" : "PASS"`. `nvk-doctor` runs this for you and prints both
-identifiers side by side.
+You want `"result" : "PASS"`. `nvk-doctor` prints both identifiers side by side.
 
 ---
 
