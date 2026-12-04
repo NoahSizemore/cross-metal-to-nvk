@@ -24,47 +24,64 @@ configuration unless stated otherwise.
   (`devinfo,fps,frametimes` at log level `info`) are right for diagnosing and
   wrong for measuring. `--hud fps --log-level none` is the measuring pair.
 
-### Fixed: Requirements assumed the Wine runtime was already installed
+### Found: the Wine/NVK runtime is not in the stock driver, and never was
 
-Reported externally, and reproduced here on 2026-12-04. Someone on a stock
-NullMoth driver ran the capability check the Requirements section prints:
+Reported externally, and the report was right. Someone on a stock NullMoth
+driver ran the capability check the Requirements section printed and got "file
+not found". Traced on 2026-12-04, and it is not a packaging accident:
 
-```sh
-/Library/GPUBundles/nvmtl/wine/bin/nvk-runtime check /Library/GPUBundles/nvmtl/wine
-```
+* `nullmoth-setup.sh` (3.2) contains **zero** occurrences of "wine". It neither
+  installs nor manages the runtime.
+* `nullmoth-nvidia-2.9.tar.gz` and `nullmoth-nvidia-3.2.tar.gz` hold 153
+  entries each and no `wine/` path. The package installs
+  `GPUBundles/nvmtl/` Vulkan files only.
+* `nullmoth/nvidia-macos-driver` has 1738 files and no Wine-related path; its
+  changelog never mentions one. Release assets are driver, 1401 and Liberator
+  tarballs.
+* `nullmothsystems.com` `/`, `/downloads`, `/nvidia`, `/apps`, `/faq`,
+  `/guide/`, `/drivers`, `/help`: no occurrence of wine, crossover, dxvk or
+  nvk-runtime anywhere.
 
-— and got "file not found". **Correct behaviour, bad documentation.** The
-Wine/NVK runtime is a separate component. The base driver installs the Vulkan
-side only:
+**The runtime comes from the NVK fork**,
+<https://github.com/HighDelay/nvidia-macos-driver-nvk>, as a driver release
+that bundles it or as a standalone `wine-nvk-provider-*.tar.gz`. Its own README
+is explicit about the destination, and about what it is not:
 
-```
-/Library/GPUBundles/nvmtl/
-  aircache/  libvulkan.1.4.362.dylib  libvulkan.1.dylib  libvulkan.dylib
-  libvulkan_nouveau.dylib  nvk_icd.json  nvrm610.conf  spvcache/
-```
+> Driver packages install the compact provider at
+> `/Library/GPUBundles/nvmtl/wine`. It contains the libraries and DXVK pair,
+> **not Wine itself**.
 
-No `wine/`. The README did say "including the Wine runtime", then immediately
-printed a path that only exists after that component is installed — so a
-correct driver-only install looked broken, and the first command a new user
-runs was the one guaranteed to fail for them.
+The archive unpacks to `wine-provider/`, which becomes `wine/` — a rename worth
+stating, since it is the one step a reader cannot guess. Verified for
+`wine-nvk-provider-3.0.5-nvk-dxvk-3.2.tar.gz`: SHA-256
+`8844262d89d994ac4d371eb05acd2ca4ceb0553409059a29406483f340cd23ef`, matching
+the release's published `SHA256SUMS`, 28 files, carrying `bin/nvk-runtime`,
+`lib/libnvk_wine.dylib`, `lib/libnvk_renderer.dylib`, the DXVK and vkd3d pairs
+and the DLSS/NGX DLLs.
 
-`nvk-doctor` was already right, and always had been: it tests for the directory
-rather than running something inside it, and reports `runtime missing — The
-driver's Wine runtime is a separate component.` The tool handled the case the
-documentation did not. Requirements now leads with `./bin/nvk-doctor`, quotes
-that failure line verbatim, and keeps the raw `nvk-runtime check` as the
-post-install capability check it always was.
+**A driver update removes it.** `/Library/GPUBundles/nvmtl/` is replaced
+wholesale, `wine/` does not survive, and nothing this project owns is touched —
+so there is no local signal that anything changed. This happened on the
+reference machine: a stock 3.2 install at 08:11 on 2026-12-04 left a healthy
+driver reporting `Not ready`, in exactly the reporter's state. It has to be
+reinstalled after every driver patch, and the provider has to match the driver
+it runs against.
 
-Also documented for the first time: **nothing is hardcoded.** `nvk-doctor`,
-`nvk-bottle` and `nvk-mkapp` all accept `--runtime PATH` and read
-`NVK_RUNTIME`. A runtime installed somewhere else has always worked; the README
-never said so, which made the default path look mandatory.
+**What changed.** `nvk-setup` now checks for the runtime at the top of step 1,
+before the preflight report and before anything is written, and on absence
+prints the source and the three commands rather than a generic "preflight
+failed". It stops there; `--force` continues with a warning and exit status 2.
+`nvk-doctor`'s runtime-missing remedy names the source and the fact that driver
+updates remove it. Neither downloads anything: the runtime is PolyForm
+Noncommercial and bundles NVIDIA's NGX license, so design rule 1 stands and the
+tools print instructions instead of fetching.
 
-**The reference machine is currently in the reporter's state.** A driver
-reinstall on 2026-12-04 (bundle timestamps `08:11`) did not restore `wine/`, so
-this box reports `Not ready` until the runtime is installed again. Worth
-recording because it means a driver update can silently remove the runtime
-without touching anything this project owns.
+Requirements in the README was the actual defect — it said "including the Wine
+runtime" and then printed a path that only exists after a component it never
+named, from a source it never gave. It now carries the source, both install
+routes, the checksum step, and the after-every-patch warning. Also documented
+for the first time: `--runtime PATH` works on all four tools, and `NVK_RUNTIME`
+on `nvk-bottle` and `nvk-mkapp`.
 
 ### Removed an asserted version number from `nvk-doctor`
 

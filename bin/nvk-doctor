@@ -284,7 +284,10 @@ sec "Wine/NVK runtime"
 
 inf "root" "$RUNTIME"
 if [ ! -d "$RUNTIME" ]; then
-  bad "runtime" "missing" "The driver's Wine runtime is a separate component. Install it, then re-run."
+  bad "runtime" "missing" "Not in the stock NullMoth driver, and every driver update removes it."
+  hint "Driver builds that bundle it, and the standalone wine-nvk-provider-*.tar.gz:"
+  hint "  https://github.com/HighDelay/nvidia-macos-driver-nvk/releases"
+  hint "Extract its wine-provider/ directory to $RUNTIME (root-owned, so sudo)."
 else
   ok "runtime" "present"
 

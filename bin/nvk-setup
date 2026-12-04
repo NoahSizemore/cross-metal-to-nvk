@@ -57,6 +57,13 @@ NVK_WINEPATH=$HERE/nvk-winepath
 NVK_PROFILE=$HERE/nvk-profile
 NVK_MKAPP=$HERE/nvk-mkapp
 
+# Where the Wine/NVK runtime comes from. It is not in the stock NullMoth
+# driver, and a driver update removes it, so this is needed again after every
+# driver patch. Printed, never fetched: the runtime is PolyForm Noncommercial
+# and bundles NVIDIA's NGX license, so this project does not download or
+# redistribute it.
+RUNTIME_SOURCE='https://github.com/HighDelay/nvidia-macos-driver-nvk/releases'
+
 # --------------------------------------------------------------- options ---
 
 typeset opt_bottle='' opt_game='' opt_exe='' opt_args='' opt_outdir='' opt_profdir=''
@@ -198,6 +205,37 @@ exit_code=0
 # ------------------------------------------------------- 1. the machine ----
 
 step "Checking this machine"
+
+# The runtime is the one prerequisite nothing here can work around, and the one
+# most likely to be missing: a driver update takes it away without touching
+# anything this project owns. Checked before the preflight report, because the
+# advice is specific and the report's "preflight failed" is not.
+typeset runtime=${opt_runtime:-/Library/GPUBundles/nvmtl/wine}
+if [[ ! -d $runtime ]]; then
+  bad "no Wine/NVK runtime at $runtime"
+  info ""
+  info "It is not part of the stock NullMoth driver, and every driver update"
+  info "removes it — so this has to be redone after each driver patch."
+  info ""
+  info "Download a matching runtime from:"
+  info "  ${C_C}${RUNTIME_SOURCE}${C_0}"
+  info ""
+  info "Either install a driver release from there, which bundles the runtime, or"
+  info "take the standalone wine-nvk-provider-*.tar.gz from the same release and"
+  info "extract its wine-provider/ directory to the path above:"
+  info ""
+  info "  shasum -a 256 -c SHA256SUMS            ${C_D}# check it first${C_0}"
+  info "  tar -xzf wine-nvk-provider-*.tar.gz"
+  info "  sudo ditto wine-provider '$runtime'"
+  info ""
+  info "The provider must match the driver you have installed. Then re-run this."
+  if [[ $force != yes ]]; then
+    die "stopped: no Wine/NVK runtime. See the instructions above."
+  fi
+  warn "continuing without a runtime (--force); nothing will launch"
+  exit_code=2
+fi
+
 if [[ $skip_doctor == yes ]]; then
   dim "skipped (--skip-doctor)"
 else

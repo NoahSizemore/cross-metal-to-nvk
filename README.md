@@ -79,31 +79,60 @@ The symptom is `Failed to create DirectX 11 render device!`.
 * Intel Mac or Hackintosh (x86_64)
 * macOS 15 or newer — the runtime is built against the macOS 15 SDK
 * NVIDIA Turing or newer (RTX 20 / GTX 16 and later)
-* NullMoth's driver **including the Wine runtime** at
-  `/Library/GPUBundles/nvmtl/wine`
+* NullMoth's NVIDIA driver
+* The **Wine/NVK runtime** at `/Library/GPUBundles/nvmtl/wine` — a separate
+  component; see below
 * CrossOver (verified against 26.3)
 
-**The Wine runtime is a separate component.** The base driver installs the
-Vulkan side only — loader, `libvulkan_nouveau.dylib`, `nvk_icd.json`, the
-shader caches — and no `wine/` subdirectory. A stock driver install is not
-enough for this project, and on one the path above does not exist.
+### The Wine/NVK runtime, and why you will install it more than once
 
-Check with the tool rather than the path, because it reports an absent runtime
-instead of failing on it:
+**The stock NullMoth driver does not contain it.** That driver installs the
+Vulkan side only — loader, `libvulkan_nouveau.dylib`, `nvk_icd.json`, the
+shader caches — and no `wine/` subdirectory, so on a stock install the path
+above does not exist. Nothing is broken; the component simply is not there.
+
+The runtime (`nvk-wine-provider`) comes from the NVK fork of the driver:
+
+**<https://github.com/HighDelay/nvidia-macos-driver-nvk/releases>**
+
+Each release offers two ways to get it:
+
+* **A driver release from that fork**, which installs the provider at
+  `/Library/GPUBundles/nvmtl/wine` for you. Simplest, and keeps the driver and
+  the runtime matched.
+* **The standalone `wine-nvk-provider-*.tar.gz`** from the same release, if you
+  want to keep the driver you have. It unpacks to a `wine-provider/` directory
+  that becomes `wine`:
+
+```sh
+shasum -a 256 -c SHA256SUMS          # against the release's own sums, first
+tar -xzf wine-nvk-provider-*.tar.gz
+sudo ditto wine-provider /Library/GPUBundles/nvmtl/wine
+```
+
+`sudo` is needed here and nowhere else: `/Library/GPUBundles` is root-owned.
+None of this repository's own tools need it, and they refuse to run as root.
+
+> **Every driver update removes the runtime.** Installing or patching the stock
+> driver replaces `/Library/GPUBundles/nvmtl/` and the `wine/` directory does
+> not survive it — without touching anything this project owns. Expect to
+> redo this after each driver patch, and keep the provider matched to the
+> driver you end up with.
+
+Check it with the tool rather than the path, because the tool reports an absent
+runtime instead of failing on it:
 
 ```sh
 ./bin/nvk-doctor
 ```
 
-On a driver-only install it says so, and stops:
+With no runtime installed, `nvk-doctor` fails that check and names the source,
+and `nvk-setup` stops before it changes anything and prints the steps above.
 
-```
-runtime  missing  The driver's Wine runtime is a separate component. Install it, then re-run.
-```
-
-Nothing is hardcoded. If your runtime lives somewhere else, pass it —
-`nvk-doctor`, `nvk-bottle` and `nvk-mkapp` all take `--runtime PATH`, or read
-`NVK_RUNTIME` from the environment.
+Nothing is hardcoded. If your runtime lives somewhere else, pass it: all four
+of `nvk-doctor`, `nvk-setup`, `nvk-bottle` and `nvk-mkapp` take
+`--runtime PATH`, and `nvk-bottle` and `nvk-mkapp` also read `NVK_RUNTIME` from
+the environment.
 
 There is deliberately no version number for the driver here. Its bundle and its
 runtime report different identifiers, and they have already disagreed with each
