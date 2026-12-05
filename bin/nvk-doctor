@@ -199,7 +199,7 @@ gpus=$(system_profiler SPDisplaysDataType 2>/dev/null | awk '
   /Device ID:/     { if (match($0, /0x[0-9a-fA-F]+/)) dev  = substr($0, RSTART, RLENGTH) }
   END              { emit() }')
 
-nvidia_ok=no
+nvidia_ok=no other_gpu=no
 if [ -z "$gpus" ]; then
   bad "detection" "no GPU reported" "system_profiler SPDisplaysDataType returned nothing."
 else
@@ -210,6 +210,7 @@ else
     gname=${g%%|*}; grest=${g#*|}; gvend=${grest%%|*}; gdev=${grest##*|}
     if [ "$gvend" != 0x10de ]; then
       inf "other GPU" "$gname (vendor ${gvend:-?})"
+      other_gpu=yes
     elif [ -z "$gdev" ]; then
       wrn "NVIDIA GPU" "$gname (no device ID)" "Cannot tell whether this is Turing or newer."
       nvidia_ok=yes
@@ -226,8 +227,45 @@ else
   IFS=$oIFS
 fi
 
-[ "$nvidia_ok" = no ] && [ -n "$gpus" ] && \
-  bad "NVIDIA GPU" "none usable" "No Turing-or-newer NVIDIA GPU was found."
+# A second opinion, at the PCI level. The Displays list holds only GPUs that
+# macOS has a graphics driver attached to, so a card the driver never bound to
+# is simply absent from it -- indistinguishable, from up there, from no card at
+# all. Those two need opposite advice, and the PCI list sees the card either
+# way and says whether anything is driving it.
+if [ "$nvidia_ok" = no ]; then
+  nv_pci=$(system_profiler SPPCIDataType 2>/dev/null | awk '
+    function emit() { if (vend != "") printf "%s|%s|%s\n", vend, dev, drv }
+    /^    [^ ].*:$/        { emit(); vend = ""; dev = ""; drv = "" }
+    /^ *Vendor ID:/        { if (match($0, /0x[0-9a-fA-F]+/)) vend = substr($0, RSTART, RLENGTH) }
+    /^ *Device ID:/        { if (match($0, /0x[0-9a-fA-F]+/)) dev  = substr($0, RSTART, RLENGTH) }
+    /^ *Driver Installed:/ { drv = $NF }
+    END                    { emit() }' | awk -F'|' '$1 == "0x10de" { print; exit }')
+
+  if [ -z "$nv_pci" ]; then
+    bad "NVIDIA GPU" "none usable" "No NVIDIA device in the Displays or the PCI list."
+  else
+    nv_dev=${nv_pci#*|}; nv_drv=${nv_dev#*|}; nv_dev=${nv_dev%%|*}
+    if [ "$nv_drv" = Yes ]; then
+      bad "NVIDIA GPU" "on PCI ($nv_dev), publishing no graphics device" \
+          "Something is bound to the card but it is not usable for graphics. Reinstall the driver."
+    else
+      bad "NVIDIA GPU" "on PCI ($nv_dev), no driver attached" \
+          "The card is present and nothing is driving it: a driver problem, not a GPU one."
+      hint "kmutil showloaded | grep -i nullmoth   (expect NVRM, NVAccel, NVRMFB)"
+      hint "nvram boot-args                        (-nvoff turns the driver off)"
+      hint "tail -20 /Library/NullMoth/bootguard.log"
+    fi
+  fi
+fi
+
+# Hybrid graphics, stated rather than judged: on most laptops the panel belongs
+# to the other GPU, and then the NVIDIA card renders with nowhere to scan out.
+# Informational, not a warning -- a desktop with an enabled iGPU is fine.
+if [ "$nvidia_ok" = yes ] && [ "$other_gpu" = yes ]; then
+  inf "hybrid graphics" "a non-NVIDIA GPU is present too"
+  hint "If the panel belongs to it, see docs/COMPATIBILITY.md -- untested, and upstream's"
+  hint "hybrid path is opt-in and unproven. A BIOS mux set to discrete avoids all of it."
+fi
 
 # ----------------------------------------------------------------- driver ---
 

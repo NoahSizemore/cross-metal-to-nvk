@@ -24,6 +24,50 @@ configuration unless stated otherwise.
   (`devinfo,fps,frametimes` at log level `info`) are right for diagnosing and
   wrong for measuring. `--hud fps --log-level none` is the measuring pair.
 
+### `nvk-doctor` could not tell a missing GPU from an unbound one
+
+Second report from the same person, on a hybrid laptop: `nvk-doctor` showed
+`[info] other GPU … (vendor 0x1002)` and `[FAIL] NVIDIA GPU none usable` on a
+machine with an RTX 4050 in it. `0x1002` is AMD, so what it had found was the
+Radeon iGPU, and no `0x10de` device at all.
+
+The report was accurate and the advice it implied was wrong. The GPU check read
+`system_profiler SPDisplaysDataType`, which lists only GPUs macOS has a
+graphics driver attached to — so a card the driver never bound to is absent
+from it, and indistinguishable from no card. Those two states need opposite
+advice: one is unsupported hardware, the other is a driver that did not load.
+The 4050 was never the problem; AD107 sits in the `0x28xx` range, far above the
+`0x1e00` Turing floor, and would have passed had it been enumerated.
+
+`SPPCIDataType` sees the card either way, and answers the question directly:
+
+```
+Vendor ID: 0x10de
+Device ID: 0x2786
+Driver Installed: Yes
+```
+
+The GPU section now falls back to that list whenever no usable NVIDIA device
+was found, and distinguishes three outcomes: nothing NVIDIA anywhere, a card on
+PCI with no driver attached (with the three commands worth running next), and a
+card with something bound to it that still publishes no graphics device.
+Verified against stubbed `system_profiler` output for all three, and the
+desktop path is byte-identical to before.
+
+Also added, as `[info]` rather than `[warn]` so it cannot change exit status on
+a desktop with an enabled iGPU: a `hybrid graphics` note when a non-NVIDIA GPU
+is present alongside a working one. It says what the tool cannot know — which
+GPU owns the panel — rather than guessing.
+
+`docs/COMPATIBILITY.md` grew a **Laptops** section, because the list of
+unsupported platforms named Apple Silicon, pre-Turing and non-Steam stores and
+said nothing to a laptop user. It splits the case: muxless laptops are blocked
+upstream, where the `nmhybrid` path is opt-in and, in upstream's own words, "has
+not run on a hybrid laptop"; a hardware mux set to discrete is the plausible
+configuration, and the reporter has one. Neither is tested here. It also warns
+off the desktop performance figures — `tgp` is a power-budget knob and a laptop
+has neither the limits nor the headroom these numbers came from.
+
 ### Found: the Wine/NVK runtime is not in the stock driver, and never was
 
 Reported externally, and the report was right. Someone on a stock NullMoth

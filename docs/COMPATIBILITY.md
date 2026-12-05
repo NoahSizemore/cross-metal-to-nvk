@@ -283,10 +283,58 @@ back end is TODO), unsigned, and PolyForm Noncommercial like the NVK runtime.
 
 ---
 
+## Laptops
+
+Untested. One machine's results in this file are a desktop's, and no laptop has
+run this stack. What is known is the shape of the problem, which divides
+laptops in two.
+
+**Most gaming laptops wire the internal panel to the integrated GPU.** The
+NVIDIA card then has no connection to the screen: it can render and have
+nowhere to scan out. Upstream handles this with an opt-in path behind the
+`nmhybrid` boot-arg, and is explicit about its state in
+[HYBRID-LAPTOPS.md](https://github.com/nullmoth/nvidia-macos-driver/blob/main/docs/HYBRID-LAPTOPS.md):
+
+> Status: built and tested offline (host tests, kernel builds for macOS 15 and
+> 26). It has not run on a hybrid laptop.
+
+So on a muxless laptop the blocker is upstream of everything here, and arrives
+before CrossOver, DXVK or any of this tooling. Do not reach for `nmhybrid`
+to fix a problem in this project; it is for panels the NVIDIA GPU cannot reach,
+and on a machine where it already owns the panel it can leave you with a dark
+screen.
+
+**A laptop with a hardware mux is the better case.** Set to discrete in the
+BIOS, the panel is on the NVIDIA GPU and the ordinary driver drives it —
+upstream's own words — and none of the hybrid path applies. That configuration
+is plausible rather than proven: nothing in the architecture blocks it, and no
+one has reported back. Software mux switching is deliberately not built, so the
+BIOS setting is the only lever.
+
+**On an AMD-iGPU laptop** (a Ryzen chip with an NVIDIA card) the panel is
+usually wired to the Radeon, which macOS has no driver for at all. Upstream's
+answer is a separate `NMGopFB` component that is **not in the standard
+package**.
+
+Two cautions if you are the first to try one:
+
+* **`nvk-doctor` reporting a healthy GPU does not mean the panel is reachable.**
+  It reads which GPUs macOS publishes and whether anything drives them, not
+  which one owns your screen. It prints a `hybrid graphics` note when a second
+  GPU is present, and that note is the whole of what it can tell you.
+* **The performance figures above do not transfer.** They were measured at
+  desktop power limits, and `--experimental tgp` in particular is a
+  power-budget knob. A laptop GPU has different TGP behaviour and different
+  thermal headroom; treat the desktop numbers as unrelated.
+
+---
+
 ## Platforms not supported
 
 * **Apple Silicon** — no NVIDIA GPU. Use D3DMetal / Game Porting Toolkit.
 * **Pre-Turing NVIDIA** — outside the driver's support range.
+* **Hybrid laptops where the panel belongs to the integrated GPU** — blocked
+  upstream, not here. See below.
 * **Non-Steam stores** — Epic, GOG and others are not handled by the discovery
   tooling yet. Nothing else assumes Steam: the profile format does not, and
   `nvk-mkapp` takes a Windows path, so a non-Steam game can be set up today by
